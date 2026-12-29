@@ -108,15 +108,17 @@ the 21-day warning always had a date. Outcomes:
 |---|---|---|
 | Has the sentence for `devel_version` | Used; a past date counts as no freeze ahead | Passes |
 | Still about an older release | "Not announced yet" | Passes |
-| Names `devel_version`, but no date can be read | "Couldn't read it", with the link | Updates the issue, then fails |
+| Titled for `devel_version`, or no title found, and no date can be read | "Couldn't read it", with the link | Updates the issue, then fails |
 | Page or `config.yaml` can't be downloaded | "Couldn't read it", with the link | Updates the issue, then fails |
 
 Failing after the update means a page redesign is noticed instead of
 silently turning off the freeze warning. Without a date, reasons 1 and 2
 still work.
 
-If Bioconductor's git server can't be read, the run fails and the issue is
-left as it is. It must never be closed because a fetch failed.
+An issue is never closed because something couldn't be read. If
+Bioconductor's git server fails, the run fails and the issue is left as it
+is. If only the freeze date is unreadable, an open issue is updated but
+stays open.
 
 ## Security
 
