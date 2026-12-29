@@ -26,13 +26,17 @@ GitHub `devel` against `devel` at
 credentials. `<Package>` comes from DESCRIPTION, so there are no inputs.
 
 - **Unpushed changes:** commits on GitHub `devel` that Bioconductor lacks
-  and that change package files. Changes only to `.github/`, `dev/`,
-  `docs/`, `AGENTS.md`, `CLAUDE.md` or `GEMINI.md` don't count. If the two
-  branches have the same package files, there are none, whatever the history
-  says.
+  and that change package files. Top-level files and folders outside the
+  built package don't count: `.github/`, `.claude/`, `dev/`, `docs/`,
+  `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `Makefile`, `.lintr`,
+  `.worktreeinclude`, `.Rbuildignore` and `.gitignore`. Only files that
+  still differ between the branches count, so a reverted change doesn't.
 - **Age:** when the oldest unpushed change reached `devel`. Only the
   branch's own line of commits counts (`--first-parent`), so a merged PR is
-  dated by its merge, not by when the work was written.
+  dated by its merge, not by when the work was written. Known limit: if
+  someone merges GitHub's `devel` into a branch started from `bioc/devel`,
+  rather than the other way round, the waiting work is dated by that merge.
+  Git history can't tell this from a PR merged right after a push.
 - **Missing commits:** commits on Bioconductor's `devel` that GitHub lacks.
 - **Versions:** `Version:` in each DESCRIPTION.
 
@@ -46,7 +50,8 @@ The issue is open exactly when at least one of these is true:
 
 When none is true, the workflow comments and closes the issue. So a fix
 merged yesterday doesn't hold the issue open after a push, except close to
-the freeze.
+the freeze. If changes are still unpushed when it closes, the comment says
+so, and says when they missed the freeze.
 
 There is at most one open issue per package. The workflow finds it by the
 `release` label, the `github-actions[bot]` author, and a hidden marker in
@@ -76,7 +81,8 @@ unrelated issues and notify people.
 
 Editing a description notifies nobody, so the workflow also comments when
 the freeze gets closer: once at 21 days or less, and once at 7 days or
-less. The marker records the last stage announced, so neither repeats. An
+less. The marker records the last stage announced, so neither repeats. The
+comment goes first, so a failed one is retried on the next run. An
 issue first opened inside one of those windows needs no comment for it,
 since opening it already notifies.
 

@@ -206,17 +206,32 @@ compare() {
 
 start
 is "in sync" "0 0 - 0 1.1.1 1.1.1" "$(compare)"
-for f in .github/a dev/a docs/a AGENTS.md CLAUDE.md GEMINI.md; do
+for f in .github/a dev/a docs/a .claude/a AGENTS.md CLAUDE.md GEMINI.md \
+  Makefile .lintr .worktreeinclude .Rbuildignore .gitignore; do
   commit 2026-12-02 "$f" x
 done
 is "ignores files outside the package" "0 0 - 0 1.1.1 1.1.1" "$(compare)"
 commit 2027-02-16 R/a.R x
+mkdir src && commit 2027-02-16 src/Makefile x
+is "but counts src/Makefile" "2 0 2027-02-16 13 1.1.1 1.1.1" "$(compare)"
+git rm -q src/Makefile && git commit -q -m revert
 is "a 13-day-old change" "1 0 2027-02-16 13 1.1.1 1.1.1" "$(compare)"
 commit 2027-02-20 DESCRIPTION "$(version 1.1.2)"
 is "the oldest of two" "2 0 2027-02-16 13 1.1.2 1.1.1" "$(compare)"
 commit 2027-02-21 DESCRIPTION "$(version 1.1.1)"
 git rm -q R/a.R && git commit -q -m revert
 is "changes that cancel out don't count" "0 0 - 0 1.1.1 1.1.1" "$(compare)"
+
+commit 2027-02-28 R/b.R x
+is "nor do they age a new change" "1 0 2027-02-28 1" \
+  "$(compare | cut -d' ' -f1-4)"
+commit 2027-02-28 "R/a file [1].R" x
+is "odd file names" "2 0 2027-02-28 1" "$(compare | cut -d' ' -f1-4)"
+
+start
+version 1.1.2 | sed "s/\$/$(printf '\r')/" > "$work/crlf"
+commit 2027-02-28 DESCRIPTION "$(cat "$work/crlf")"
+is "Windows line endings" "1 0 2027-02-28 1 1.1.2 1.1.1" "$(compare)"
 
 start
 git switch -q -c feature/x
@@ -279,21 +294,28 @@ has "  with the push step" "git push bioc" "$work/body"
 hasnt "  without the merge step" "git merge bioc/devel" "$work/body"
 hasnt "  without the version step" "Raise \`Version:\`" "$work/body"
 is "the next run updates it" "edit 1" "$(issue "$pending" "$old")"
-is "comments at 21 days" "edit 1,comment 1" \
+is "comments at 21 days" "comment 1,edit 1" \
   "$(issue "date 3.25 2027-04-26 21" "$old")"
 has "  with the date" "2027-04-26" "$work/gh/comment"
 is "but only once" "edit 1" "$(issue "date 3.25 2027-04-26 14" "$old")"
 is "an unreadable date keeps the stage" "edit 1" "$(issue "$unread" "$old")"
 is "so it isn't repeated" "edit 1" "$(issue "date 3.25 2027-04-26 14" "$old")"
-is "comments again at 7 days" "edit 1,comment 1" \
+is "comments again at 7 days" "comment 1,edit 1" \
   "$(issue "date 3.25 2027-04-26 7" "$old")"
 is "but only once" "edit 1" "$(issue "date 3.25 2027-04-26 0" "$old")"
 is "an unreadable date never closes it" "edit 1" "$(issue "$unread" "$sync")"
 is "closes when nothing is overdue" "close 1" "$(issue "$pending" "$fresh")"
+has "  and says what isn't pushed" "1 package change(s)" "$work/gh/comment"
+hasnt "  without mentioning a freeze" "missed" "$work/gh/comment"
 is "opens a new one later" "create" \
   "$(issue "date 3.25 2027-04-26 6" "$fresh")"
 is "without repeating that stage" "edit 2" \
   "$(issue "date 3.25 2027-04-26 5" "$fresh")"
+
+is "closes after the freeze" "close 2" \
+  "$(issue "date 3.25 2027-02-26 -3" "$fresh")"
+has "  and says what missed it" "missed the Bioconductor 3.25 freeze" \
+  "$work/gh/comment"
 
 reset
 is "missing commits open it" "label,create" \

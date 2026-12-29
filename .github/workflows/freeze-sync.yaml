@@ -124,7 +124,8 @@ jobs:
           field() {
             local desc value
             desc=$(git show "$1:DESCRIPTION")
-            value=$(awk -v f="$2:" '$1 == f {print $2; exit}' <<< "$desc")
+            value=$(awk -v f="$2:" '{sub(/\r$/, "")} $1 == f {print $2; exit}' \
+              <<< "$desc")
             if ! [[ "$value" =~ ^$3$ ]]; then
               echo "::error::Could not read $2 from DESCRIPTION" >&2
               return 1
@@ -140,18 +141,29 @@ jobs:
             +devel:refs/remotes/bioc/devel
           bioc=$(field refs/remotes/bioc/devel Version "$version")
 
-          # Files that aren't part of the package.
-          package_files=(. ':(exclude).github' ':(exclude)dev'
-            ':(exclude)docs' ':(exclude)AGENTS.md' ':(exclude)CLAUDE.md'
-            ':(exclude)GEMINI.md')
+          # The package's files that differ, leaving out top-level files and
+          # folders that aren't part of the built package.
+          package_files=(.)
+          for f in .github .claude dev docs AGENTS.md CLAUDE.md GEMINI.md \
+            Makefile .lintr .worktreeinclude .Rbuildignore .gitignore; do
+            package_files+=(":(exclude)$f")
+          done
+          # Through a file, so that a failed diff stops the step.
+          git diff --name-only --no-renames -z refs/remotes/bioc/devel HEAD \
+            -- "${package_files[@]}" > "$RUNNER_TEMP/changed"
+          changed=()
+          while IFS= read -r -d '' f; do
+            changed+=("$f")
+          done < "$RUNNER_TEMP/changed"
+
           missing=$(git rev-list --count HEAD..refs/remotes/bioc/devel)
           unpushed=0; oldest=-; age=0
-          if ! git diff --quiet refs/remotes/bioc/devel HEAD \
-            -- "${package_files[@]}"; then
-            # --first-parent dates a merged PR by its merge.
-            dates=$(TZ=UTC git log --first-parent --date=short-local \
-              --format=%cd refs/remotes/bioc/devel..HEAD \
-              -- "${package_files[@]}" | sort)
+          if [ ${#changed[@]} -gt 0 ]; then
+            # --first-parent dates a merged PR by its merge. Looking only at
+            # files that still differ skips changes that were reverted.
+            dates=$(TZ=UTC git --literal-pathspecs log --first-parent \
+              --date=short-local --format=%cd refs/remotes/bioc/devel..HEAD \
+              -- "${changed[@]}" | sort)
             if [ -n "$dates" ]; then
               unpushed=$(wc -l <<< "$dates" | tr -d ' ')
               oldest=${dates%%$'\n'*}
@@ -225,8 +237,15 @@ jobs:
               echo "Nothing is overdue."
               exit 0
             elif [ "$status" != unreadable ]; then
-              gh issue close "$number" --comment \
-                "Nothing is overdue any more: GitHub \`devel\` is at $github and Bioconductor's at $bioc."
+              note="Nothing is overdue now: GitHub \`devel\` is at $github and Bioconductor's at $bioc."
+              if [ "$unpushed" -gt 0 ]; then
+                note+=" $unpushed package change(s), the oldest from $oldest, still aren't on Bioconductor."
+                if [ "$status" = date ] && [ "$left" -lt 0 ] \
+                  && ! [[ "$oldest" > "$freeze" ]]; then
+                  note+=" Work from before $freeze missed the Bioconductor $devel freeze, so port any fix users need to the release branch."
+                fi
+              fi
+              gh issue close "$number" --comment "$note"
               exit 0
             fi
             reasons=("- Nothing else is overdue. This stays open only until the freeze date can be read again.")
@@ -289,12 +308,14 @@ jobs:
               --title "Bioconductor devel is out of sync with GitHub"
             exit 0
           fi
-          gh issue edit "$number" --body-file "$body"
           # Editing notifies nobody, so say when the freeze gets closer.
+          # Comment first: the edit records the stage, and if it came first a
+          # failed comment would never be retried.
           if [ "$stage" -gt "$announced" ]; then
             gh issue comment "$number" --body \
               "The Bioconductor $devel freeze is on $freeze, in $left day(s), and this is still open."
           fi
+          gh issue edit "$number" --body-file "$body"
 
       - name: Fail if the freeze date was unreadable
         run: |

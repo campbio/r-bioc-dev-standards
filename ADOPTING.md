@@ -197,6 +197,10 @@ change to `dev/claude-settings.json`.
       restrict Actions; check **Settings → Actions → General → Workflow
       permissions**. Then run "Check Bioconductor devel" by hand from the
       same tab. If it opens an issue, a maintainer follows the steps in it.
+      GitHub turns off scheduled workflows in a public repo after 60 days
+      without activity. In a quiet package, check before each freeze that
+      this one is still enabled; the **Actions** tab has a button to turn it
+      back on.
 
 8. **Verify.** Start a new `claude` session in the package, accepting the
    folder-trust prompt if it appears. If Claude says the standards weren't
