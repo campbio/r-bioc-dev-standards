@@ -443,6 +443,7 @@ All building, testing, and checking goes through the package's Makefile:
 | `make lint` | Runs lintr | Any time |
 | `make site-check` | Checks the pkgdown reference index lists every export, without building the site | After adding an export |
 | `make article FILTER=<name>` | Renders one vignette or pkgdown article into a temporary folder, leaving `docs/` alone | After editing an article |
+| `make knit-article FILTER=<name>` | Knits a precomputed article (`vignettes/articles/<name>.Rmd.orig`) into `<name>.Rmd` and its figures, after checking the installed package matches DESCRIPTION | After editing a precomputed article, and before each release freeze |
 | `make claude-setup` | Writes `.claude/settings.json`; people only | Once per clone, and after the settings change |
 
 Using the same commands everywhere means everyone runs checks the same way,
@@ -507,7 +508,9 @@ commands instead of asking you, so leaving a command out of the allow list
 isn't enough to guarantee a prompt. Ask rules always prompt, even in auto
 mode, so the shared settings list `git push`, `gh pr create`, and deleting a
 branch as ask rules. That keeps the hand-off checkpoint: nothing leaves your
-machine, and no branch disappears, without your approval. If your own
+machine, and no branch disappears, without your approval. `make knit-article`
+is an ask rule too, because it runs whatever code the article holds,
+usually downloads a lot of data, and rewrites tracked files. If your own
 `~/.claude/settings.json` allows `git push`, change it to an ask rule too.
 Note that a rule ending in `:*` is read as a plain prefix, so a `*` earlier
 in such a rule is taken literally; write wildcard rules with a trailing `*`
@@ -551,6 +554,18 @@ to run exactly as pasted, and it has to be easy to follow:
   Bioconductor build, which has time limits. End them with `sessionInfo()`
   for reproducibility. Full workflows on real data belong in pkgdown articles
   (`vignettes/articles/`).
+
+  If an article is too slow or needs too much data to render in CI,
+  precompute it: write `<name>.Rmd.orig`, knit it locally with
+  `make knit-article FILTER=<name>`, and commit the source, the knitted
+  `<name>.Rmd`, and its `<name>-figures/` folder. CI and pkgdown then
+  render the results without running the code. State the package version in
+  the article, so readers know what produced it. The article runs the
+  *installed* package, so install your checkout first; the target stops if
+  the installed version differs from DESCRIPTION's. It can't tell whether
+  the version is the same but the code is older, so reinstall after every
+  change. It also stops at the first chunk that fails, unless the chunk
+  sets `error=TRUE`, so an error can't end up in the article unnoticed.
 - Use `\donttest{}` rather than `\dontrun{}` for slow examples.
   `\donttest{}` examples still get run by the full check.
 - When a change affects behavior, update the vignettes and articles that use

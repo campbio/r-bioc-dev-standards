@@ -58,8 +58,9 @@ change to `dev/claude-settings.json`.
 
 3. **Provide the standard `make` targets and lint settings.** The standards
    expect `test`, `test-one`, `check`, `check-full`, `bioccheck`, `docs`,
-   `lint`, `coverage`, and `site-check`. Their recipes live in
-   `shared/standards.mk` in this repo, so don't copy them into the package.
+   `lint`, `coverage`, `site-check`, `article`, and `knit-article`. Their
+   recipes live in `shared/standards.mk` in this repo, so don't copy them
+   into the package.
    Copy `templates/Makefile`, which includes the shared file. If the package
    already has a Makefile, start from the template and move over only the
    package's extra targets, below the include; delete its own versions of
@@ -108,7 +109,12 @@ change to `dev/claude-settings.json`.
    ^\.lintr$
    ^\.worktrees$
    ^\.worktreeinclude$
+   ^vignettes/articles$
    ```
+
+   `^vignettes/articles$` is only for packages with pkgdown articles.
+   `usethis::use_article()` adds it, but packages that made the folder by
+   hand often lack it.
 
    Add these to `.gitignore`:
 

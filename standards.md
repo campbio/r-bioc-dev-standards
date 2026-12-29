@@ -77,7 +77,7 @@ Specs go in `dev/plans/`, never `docs/`, including `docs/specs/`.
 ## Commands
 - Use only Makefile targets: `test`, `test-one FILTER=<pattern>`, `check`,
   `check-full`, `bioccheck`, `docs`, `lint`, `coverage`, `site-check`,
-  `article FILTER=<name>`.
+  `article FILTER=<name>`, `knit-article FILTER=<name>`.
 - Extra targets are allowed only if AGENTS.md lists them. Ask before
   running any extra target that AGENTS.md doesn't mark as safe.
 - `make test-one FILTER=<pattern>` only: no other targets, variables, or
@@ -101,6 +101,12 @@ Audience: R novices who copy code verbatim. The code must run as pasted.
 - Hide plumbing in `echo = FALSE` chunks or package functions.
 - Vignettes: short, small data, end with `sessionInfo()`. Full real-data
   workflows go in `vignettes/articles/`.
+- Articles too slow or data-heavy for CI are precomputed: the source is
+  `vignettes/articles/<name>.Rmd.orig`, knitted with
+  `make knit-article FILTER=<name>` into `<name>.Rmd` and
+  `<name>-figures/`, all committed. Edit the source, never the `.Rmd`.
+  Each states the package version that produced it. Refresh them on
+  `devel` before each release freeze.
 - Use `\donttest{}` rather than `\dontrun{}`.
 - When behavior changes, update the affected vignettes and articles.
 
@@ -135,7 +141,8 @@ Audience: R novices who copy code verbatim. The code must run as pasted.
   version, in the file's existing format.
 - pkgdown: add new exports to `_pkgdown.yml`, then run `make site-check`.
   Preview single pages only; never `build_site()` or deploy. Render each
-  edited vignette or article with `make article FILTER=<name>`.
+  edited vignette or article with `make article FILTER=<name>`; for a
+  precomputed article, run `make knit-article FILTER=<name>` first.
 
 ## Testing
 - Bug fixes start with a failing regression test.

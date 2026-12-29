@@ -36,6 +36,7 @@
     "ask": [
       "Bash(git push *)",
       "Bash(gh pr create *)",
+      "Bash(make knit-article *)",
       "Bash(git branch -d*)",
       "Bash(git branch -D*)",
       "Bash(git branch * -d*)",
