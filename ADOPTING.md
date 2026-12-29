@@ -252,6 +252,11 @@ A package still needs its own edit when:
   which the shared file defines;
 - its PR template is still named `PULL_REQUEST_TEMPLATE.md`: rename it (see
   step 7a), so pkgdown doesn't publish it;
+- its published site already has pages made from these files (`AGENTS.html`,
+  `CLAUDE.html`, `GEMINI.html`, `PULL_REQUEST_TEMPLATE.html`): delete them
+  once from the committed `docs/` or the `gh-pages` branch, then rebuild.
+  pkgdown never removes old pages, and lists every page it finds there in
+  the sitemap and search index;
 - a breaking change is published as `v2` (the package moves when ready).
 
 ## Migrating a package adopted before shared delivery

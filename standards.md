@@ -143,7 +143,9 @@ Audience: R novices who copy code verbatim. The code must run as pasted.
   Preview single pages only; never run `make site` or `build_site()`, or
   deploy: a person or CI rebuilds the site, in its own commit. Render each
   edited vignette or article with `make article FILTER=<name>`; for a
-  precomputed article, run `make knit-article FILTER=<name>` first.
+  precomputed article, run `make knit-article FILTER=<name>` first. It runs
+  the installed package, so ask the developer to reinstall this checkout
+  before each knit that follows a code change.
 
 ## Testing
 - Bug fixes start with a failing regression test.

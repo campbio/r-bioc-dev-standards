@@ -95,6 +95,7 @@ article:  ## Render one article to a temp folder: make article FILTER=<name>
 # (R_LIBS_USER) applies, and moves into vignettes/articles/ itself. A chunk
 # that fails stops the knit (knitr would otherwise write the error into the
 # article and carry on); one that shows an error on purpose sets error=TRUE.
+# The cache is temporary, so cached chunks run again with the installed copy.
 # The .Rmd is replaced only once the whole knit succeeds, but after a failure
 # the figures are incomplete: restore them with git, or knit again.
 knit-article:  ## Knit a precomputed article: make knit-article FILTER=<name>
@@ -104,7 +105,7 @@ knit-article:  ## Knit a precomputed article: make knit-article FILTER=<name>
 	esac
 	@test -f "vignettes/articles/$$FILTER.Rmd.orig" || \
 	  { echo "No vignettes/articles/$$FILTER.Rmd.orig"; exit 1; }
-	Rscript -e 'd <- read.dcf("DESCRIPTION", c("Package", "Version")); v <- tryCatch(as.character(utils::packageVersion(d[[1, 1]])), error = function(e) "not installed"); if (!identical(v, d[[1, 2]])) stop("Installed ", d[[1, 1]], " is ", v, " but DESCRIPTION says ", d[[1, 2]], ". Install this checkout first.", call. = FALSE); n <- Sys.getenv("FILTER"); setwd(file.path("vignettes", "articles")); unlink(paste0(n, "-figures"), recursive = TRUE); knitr::opts_chunk$$set(fig.path = paste0(n, "-figures/"), error = FALSE); out <- tempfile(fileext = ".Rmd"); knitr::knit(paste0(n, ".Rmd.orig"), output = out, envir = new.env()); stopifnot(file.copy(out, paste0(n, ".Rmd"), overwrite = TRUE)); message("Wrote vignettes/articles/", n, ".Rmd")'
+	Rscript -e 'd <- read.dcf("DESCRIPTION", c("Package", "Version")); v <- tryCatch(utils::packageVersion(d[[1, 1]]), error = function(e) NULL); if (is.null(v) || v != d[[1, 2]]) stop("Installed ", d[[1, 1]], " is ", if (is.null(v)) "not installed" else format(v), " but DESCRIPTION says ", d[[1, 2]], ". Install this checkout first.", call. = FALSE); n <- Sys.getenv("FILTER"); setwd(file.path("vignettes", "articles")); unlink(paste0(n, "-figures"), recursive = TRUE); knitr::opts_chunk$$set(fig.path = paste0(n, "-figures/"), cache.path = file.path(tempfile("cache"), ""), error = FALSE); out <- tempfile(fileext = ".Rmd"); knitr::knit(paste0(n, ".Rmd.orig"), output = out, envir = new.env()); stopifnot(file.copy(out, paste0(n, ".Rmd"), overwrite = TRUE)); message("Wrote vignettes/articles/", n, ".Rmd")'
 
 # pkgdown makes a page of every .md file at the package root and has no
 # setting to skip one (r-lib/pkgdown#3040). The agent instruction files
@@ -112,19 +113,21 @@ knit-article:  ## Knit a precomputed article: make knit-article FILTER=<name>
 # pkgdown runs and puts them back when the shell exits, whether the build
 # succeeds, fails, or is interrupted. Deleting the pages afterwards would
 # leave them in sitemap.xml and search.json. A package's own target can use
-# it as a prefix too: `@$(HIDE_AGENT_MDS) <command>`.
+# it as a prefix too: `@$(HIDE_AGENT_MDS) <command>`. there() also finds
+# links whose target has already moved, such as CLAUDE.md -> AGENTS.md.
 AGENT_MDS := AGENTS.md CLAUDE.md GEMINI.md
 HIDE_AGENT_MDS = aside=$$(mktemp -d) && \
+  there() { [ -e "$$1" ] || [ -L "$$1" ]; } && \
   restore() { \
     for f in $(AGENT_MDS); do \
-      if [ ! -e "$$aside/$$f" ]; then continue; fi; \
-      if [ -e "$$f" ]; then echo "$$f exists; left the original in $$aside" >&2; \
+      if ! there "$$aside/$$f"; then continue; fi; \
+      if there "$$f"; then echo "$$f exists; left the original in $$aside" >&2; \
       else mv "$$aside/$$f" "$$f"; fi; \
     done; \
     rmdir "$$aside" 2> /dev/null || true; \
   } && \
   trap restore EXIT && trap 'exit 129' HUP && trap 'exit 130' INT && trap 'exit 143' TERM && \
-  for f in $(AGENT_MDS); do if [ -e "$$f" ]; then mv "$$f" "$$aside/" || exit 1; fi; done && \
+  for f in $(AGENT_MDS); do if there "$$f"; then mv "$$f" "$$aside/" || exit 1; fi; done && \
   echo "Moved the agent instruction files to $$aside until the build ends" &&
 
 # Rewrites every page in docs/, often hundreds of generated files that no

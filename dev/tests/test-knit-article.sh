@@ -116,6 +116,25 @@ stops_with "Installed scratchpkg is not installed" \
   make -s knit-article FILTER=demo
 mv "$work/Renviron" .Renviron
 
+# R prints 1.01.0 as 1.1.0; they're the same version.
+name="knit-article: compares versions, not their spelling"
+write_description 1.00.0
+check make -s knit-article FILTER=demo
+write_description 1.0.0
+
+# A cached chunk runs again, since the package may have changed.
+name="knit-article: reruns cached chunks and redraws their figures"
+cat > $articles/cached.Rmd.orig << 'RMD'
+```{r cached-plot, cache=TRUE}
+cat("run", Sys.getenv("RUN"))
+plot(1:3)
+```
+RMD
+RUN=one make -s knit-article FILTER=cached > /dev/null 2>&1
+RUN=two make -s knit-article FILTER=cached > /dev/null 2>&1
+check sh -c "grep -q 'run two' $articles/cached.Rmd &&
+  [ -f $articles/cached-figures/cached-plot-1.png ] && [ ! -e $articles/cache ]"
+
 # 5. Checks FILTER.
 name="knit-article: missing source"
 stops_with "No vignettes/articles/nope.Rmd.orig" make -s knit-article FILTER=nope

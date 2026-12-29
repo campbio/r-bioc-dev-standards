@@ -565,7 +565,7 @@ to run exactly as pasted, and it has to be easy to follow:
   *installed* package, so install your checkout first; the target stops if
   the installed version differs from DESCRIPTION's. It can't tell whether
   the version is the same but the code is older, so reinstall after every
-  change. It also stops at the first chunk that fails, unless the chunk
+  change. Claude asks you to do this, since it doesn't install packages. It also stops at the first chunk that fails, unless the chunk
   sets `error=TRUE`, so an error can't end up in the article unnoticed.
 - Use `\donttest{}` rather than `\dontrun{}` for slow examples.
   `\donttest{}` examples still get run by the full check.

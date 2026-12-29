@@ -73,6 +73,14 @@ if [ "$(cat AGENTS.md)" = new ] && [ -n "$aside" ] &&
   [ "$(cat "$aside/AGENTS.md")" = agents ]; then ok "$name"; else fail "$name"; fi
 echo agents > AGENTS.md
 
+# A link to AGENTS.md dangles once AGENTS.md has moved.
+name="hides links to AGENTS.md too, and puts them back"
+ln -s AGENTS.md GEMINI.md
+site > /dev/null 2>&1
+if [ "$(cat "$SEEN")" = README.md ] && [ -L GEMINI.md ] &&
+  [ "$(cat GEMINI.md)" = agents ]; then ok "$name"; else fail "$name"; fi
+mv GEMINI.md "$work/gemini-link"
+
 # 4. For people only.
 name="refuses when CLAUDECODE is set, and runs nothing"
 echo untouched > "$SEEN"
