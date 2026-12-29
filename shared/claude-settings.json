@@ -74,6 +74,8 @@
       "Edit(src/stanExports_*)",
       "Edit(.claude/settings.json)",
       "Edit(dev/claude-settings.json)",
+      "Bash(make site)",
+      "Bash(make site *)",
       "Bash(make claude-setup)",
       "Bash(make claude-setup *)",
       "Edit(Makefile)",

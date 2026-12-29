@@ -79,6 +79,15 @@ change to `dev/claude-settings.json`.
    appears in DESCRIPTION's `URL` field. In a package with no pkgdown site
    it doesn't apply; say so in AGENTS.md.
 
+   `make site` builds the whole pkgdown site and is for people only. If CI
+   builds the site instead, delete the agent files from the workflow's
+   checkout before the build step, or pkgdown publishes them as pages:
+
+   ```yaml
+         - name: Leave the agent files off the site
+           run: rm -f AGENTS.md CLAUDE.md GEMINI.md
+   ```
+
    Copy `templates/.lintr` to the package root, or keep the package's own.
    Either way, set `indentation_linter` to match the existing code, not the
    other way round. The template uses 4 spaces, Bioconductor's
@@ -145,9 +154,13 @@ change to `dev/claude-settings.json`.
    a. Copy `templates/github/workflows/sync-stable.yaml`,
       `pr-base-devel.yaml`, and `close-fixed-issues.yaml` to
       `.github/workflows/`, and `templates/github/pull_request_template.md`
-      to `.github/`. In `sync-stable.yaml`, set `stable-branch` to `main` or
-      `master` to match the repo. All three workflows are short: they call
-      the shared workflows in this repo. Merge these into `devel` by PR.
+      to `.github/`. If the package already has
+      `.github/PULL_REQUEST_TEMPLATE.md`, rename it to the lowercase name
+      with `git mv`: GitHub accepts either, but pkgdown publishes the
+      uppercase one as a page. In `sync-stable.yaml`, set `stable-branch`
+      to `main` or `master` to match the repo. All three workflows are
+      short: they call the shared workflows in this repo. Merge these into
+      `devel` by PR.
 
    b. Make sure the current release branch is on GitHub. Fetch it from
       Bioconductor and push it to the shared GitHub repo, not a fork. Below,
@@ -232,6 +245,13 @@ A package still needs its own edit when:
   `.github/workflows/` once, in `devel` by PR and on the current release
   branch as in step 7c. It starts working when the sync copies it to the
   stable branch, since GitHub reads it from the default branch;
+- its Makefile has its own `site` target, from before the shared one: make
+  warns that it overrides the shared recipe on every run. Delete the
+  package's target, along with its own `AGENT_MDS` and `HIDE_AGENT_MDS` if
+  it has them; a `site-deploy` target can keep using `$(HIDE_AGENT_MDS)`,
+  which the shared file defines;
+- its PR template is still named `PULL_REQUEST_TEMPLATE.md`: rename it (see
+  step 7a), so pkgdown doesn't publish it;
 - a breaking change is published as `v2` (the package moves when ready).
 
 ## Migrating a package adopted before shared delivery

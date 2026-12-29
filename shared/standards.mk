@@ -30,7 +30,7 @@ ifneq ($(filter test-one,$(MAKECMDGOALS)),)
   endif
 endif
 .PHONY: help docs test test-one check check-full bioccheck lint coverage \
-  site-check article knit-article standards-update claude-setup
+  site-check article knit-article site standards-update claude-setup
 
 help:  ## List targets
 	@grep -hE '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | \
@@ -105,6 +105,36 @@ knit-article:  ## Knit a precomputed article: make knit-article FILTER=<name>
 	@test -f "vignettes/articles/$$FILTER.Rmd.orig" || \
 	  { echo "No vignettes/articles/$$FILTER.Rmd.orig"; exit 1; }
 	Rscript -e 'd <- read.dcf("DESCRIPTION", c("Package", "Version")); v <- tryCatch(as.character(utils::packageVersion(d[[1, 1]])), error = function(e) "not installed"); if (!identical(v, d[[1, 2]])) stop("Installed ", d[[1, 1]], " is ", v, " but DESCRIPTION says ", d[[1, 2]], ". Install this checkout first.", call. = FALSE); n <- Sys.getenv("FILTER"); setwd(file.path("vignettes", "articles")); unlink(paste0(n, "-figures"), recursive = TRUE); knitr::opts_chunk$$set(fig.path = paste0(n, "-figures/"), error = FALSE); out <- tempfile(fileext = ".Rmd"); knitr::knit(paste0(n, ".Rmd.orig"), output = out, envir = new.env()); stopifnot(file.copy(out, paste0(n, ".Rmd"), overwrite = TRUE)); message("Wrote vignettes/articles/", n, ".Rmd")'
+
+# pkgdown makes a page of every .md file at the package root and has no
+# setting to skip one (r-lib/pkgdown#3040). The agent instruction files
+# aren't documentation, so this moves them to a temporary folder while
+# pkgdown runs and puts them back when the shell exits, whether the build
+# succeeds, fails, or is interrupted. Deleting the pages afterwards would
+# leave them in sitemap.xml and search.json. A package's own target can use
+# it as a prefix too: `@$(HIDE_AGENT_MDS) <command>`.
+AGENT_MDS := AGENTS.md CLAUDE.md GEMINI.md
+HIDE_AGENT_MDS = aside=$$(mktemp -d) && \
+  restore() { \
+    for f in $(AGENT_MDS); do \
+      if [ ! -e "$$aside/$$f" ]; then continue; fi; \
+      if [ -e "$$f" ]; then echo "$$f exists; left the original in $$aside" >&2; \
+      else mv "$$aside/$$f" "$$f"; fi; \
+    done; \
+    rmdir "$$aside" 2> /dev/null || true; \
+  } && \
+  trap restore EXIT && trap 'exit 129' HUP && trap 'exit 130' INT && trap 'exit 143' TERM && \
+  for f in $(AGENT_MDS); do if [ -e "$$f" ]; then mv "$$f" "$$aside/" || exit 1; fi; done && \
+  echo "Moved the agent instruction files to $$aside until the build ends" &&
+
+# Rewrites every page in docs/, often hundreds of generated files that no
+# one can review inside another change, so it's for people only.
+site:  ## Build the whole pkgdown site into docs/ (people only; slow)
+	@if [ -n "$$CLAUDECODE" ]; then \
+	  echo "make site is for people only: it rewrites every generated page in docs/."; \
+	  echo "Ask the developer to run it, or preview one page with make article FILTER=<name>."; exit 1; \
+	fi
+	@$(HIDE_AGENT_MDS) Rscript -e 'pkgdown::build_site()'
 
 standards-update:  ## Re-download this file of shared targets
 	curl -fsSL --max-time 30 "$(R_BIOC_STANDARDS_BASE)/shared/standards.mk" -o "$(STANDARDS_MK).tmp"

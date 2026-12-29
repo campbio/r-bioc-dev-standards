@@ -444,6 +444,7 @@ All building, testing, and checking goes through the package's Makefile:
 | `make site-check` | Checks the pkgdown reference index lists every export, without building the site | After adding an export |
 | `make article FILTER=<name>` | Renders one vignette or pkgdown article into a temporary folder, leaving `docs/` alone | After editing an article |
 | `make knit-article FILTER=<name>` | Knits a precomputed article (`vignettes/articles/<name>.Rmd.orig`) into `<name>.Rmd` and its figures, after checking the installed package matches DESCRIPTION | After editing a precomputed article, and before each release freeze |
+| `make site` | Builds the whole pkgdown site into `docs/`, without the agent instruction files; people only | When a package that commits `docs/` needs its site rebuilt |
 | `make claude-setup` | Writes `.claude/settings.json`; people only | Once per clone, and after the settings change |
 
 Using the same commands everywhere means everyone runs checks the same way,
@@ -639,11 +640,29 @@ R idioms.
 - **NEWS:** add a NEWS.md entry with every user-facing change as you make
   it, rather than reconstructing the list at release time.
 - **pkgdown:** new exports go in the `_pkgdown.yml` reference index; check
-  with `make site-check`. Preview single pages locally, and leave full site
-  builds and deployment to CI.
+  with `make site-check`. Preview single pages locally.
   Render edited articles with `make article FILTER=<name>`, since R CMD
   check doesn't run them. It renders into a temporary folder, so a
   committed `docs/` isn't changed.
+- **Full site builds** are for people or CI, never Claude. A build rewrites
+  every page in `docs/`, often hundreds of generated files. In a fix PR
+  that buries the real change, and nobody can review it properly. It also
+  runs every article, which can take a long time and download a lot of
+  data. Ideally, CI builds and deploys the site from a workflow, and
+  `docs/` isn't committed. In a package that does commit `docs/` and has no
+  such workflow, no CI rebuilds the site, so a maintainer runs `make site`
+  and commits `docs/` on its own, separate from other changes.
+- **Agent files and the site:** pkgdown turns every `.md` file at the
+  package root and in `.github/` into a page, apart from a few names it
+  knows, and has no setting to exclude others
+  ([r-lib/pkgdown#3040](https://github.com/r-lib/pkgdown/issues/3040)).
+  `.Rbuildignore` doesn't affect this. So `make site` moves `AGENTS.md`,
+  `CLAUDE.md`, and `GEMINI.md` to a temporary folder during the build and
+  puts them back afterwards, even if the build fails. A workflow that
+  builds the site deletes them from its own checkout first (see
+  ADOPTING.md). If pkgdown adds a setting, both steps can go. The PR
+  template needs no such step as long as its file name is lowercase, which
+  pkgdown skips.
 
 ## Testing
 
@@ -667,13 +686,12 @@ every change to one needs a test, or a note in the hand-off saying why it
 has none, which tells the reviewer to try it by hand. A package that wants
 its app left alone says so in the "Overrides" section of its AGENTS.md.
 
-The app contains no analysis
-logic. Its server code only connects inputs to exported, tested package
-functions, and any new feature is written as a package function first. R
-CMD check doesn't look inside `inst/`, so logic kept in the app would go
-untested. Test the app's reactive logic with `shiny::testServer()`, and
-check UI changes by running the app and taking a screenshot. Give the
-package an `app` target that launches the app (for example
+The app contains no analysis logic. Its server code only connects inputs to
+exported, tested package functions, and any new feature is written as a
+package function first. R CMD check doesn't look inside `inst/`, so logic
+kept in the app would go untested. Test the app's reactive logic with
+`shiny::testServer()`, and check UI changes by running the app and taking a
+screenshot. Give the package an `app` target that launches the app (for example
 `Rscript -e 'shiny::runApp(system.file("shiny", package = "<pkg>"))'`), and
 list it in AGENTS.md, so Claude has a sanctioned way to start it.
 

@@ -140,7 +140,8 @@ Audience: R novices who copy code verbatim. The code must run as pasted.
 - NEWS.md: an entry for every user-facing change, under the upcoming
   version, in the file's existing format.
 - pkgdown: add new exports to `_pkgdown.yml`, then run `make site-check`.
-  Preview single pages only; never `build_site()` or deploy. Render each
+  Preview single pages only; never run `make site` or `build_site()`, or
+  deploy: a person or CI rebuilds the site, in its own commit. Render each
   edited vignette or article with `make article FILTER=<name>`; for a
   precomputed article, run `make knit-article FILTER=<name>` first.
 
