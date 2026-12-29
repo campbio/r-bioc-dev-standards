@@ -697,7 +697,41 @@ is sorted into one of three kinds: a real defect, a problem with the local
 environment, or a known false positive. For example, NOTEs about `.git`
 folder size or the number of dependencies are usually fine. Real problems
 are recorded as GitHub issues rather than fixed silently, and fixed in
-focused PRs, one kind of problem per PR, so each fix is easy to review.
+focused PRs, so each fix is easy to review.
+
+**Fixing several issues in one PR.** Most PRs fix one issue. An audit can
+file dozens at once, though, and a PR for each would mean dozens of rounds
+of spec approval, CI, and review, with the same lines conflicting again and
+again. Group issues into one PR when they:
+
+- share a root cause or a fix, such as one helper that fixes the same bug
+  at several call sites;
+- touch the same functions or file, so separate PRs would conflict;
+- depend on each other, so the later fixes can't be tested alone;
+- are the same mechanical change, such as replacing a deprecated function
+  everywhere.
+
+Keep them in separate PRs when:
+
+- some change results (counts, estimates, p-values, plots) and others
+  don't. The person filling in "Scientific correctness" then reviews only
+  the ones that do, and reverting one doesn't undo unrelated fixes;
+- a fix needs an ADR, which always goes in its own PR;
+- the PR would mix bug fixes with refactoring or restyling;
+- the diff gets too big to review in one sitting: roughly 500 changed lines
+  of non-test code, or 10 issues.
+
+A grouped PR has one spec, which lists every issue and how each is tested.
+Each issue gets its own commit, naming the issue, so it can be reverted or
+bisected alone, and its own regression test, which fails on its assertion
+before the fix. (A mechanical change that doesn't alter behavior has
+nothing new to test; the existing suite covers it.) The PR says `Fixes #N`
+for every issue, so they all get closed, and NEWS.md has an entry for each
+user-facing fix.
+
+When an audit produces many issues, plan the groups first, in a tracking
+issue that lists the planned PRs and their order, and have the developer
+approve the grouping before work starts.
 
 Bioconductor's nightly build report is the final word on whether a package
 builds. GitHub Actions only gives an early warning.

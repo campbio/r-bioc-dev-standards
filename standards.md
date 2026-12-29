@@ -173,7 +173,15 @@ Audience: R novices who copy code verbatim. The code must run as pasted.
 - ERROR and WARNING block. Triage each NOTE as a defect, an environment gap,
   or a false positive (NOTEs about `.git` size or dependency count are
   usually fine).
-- Record real findings as GitHub issues. One category per fix PR.
+- Record real findings as GitHub issues.
+- A fix PR may fix several issues when they share a root cause, touch the
+  same code, depend on each other, or are the same mechanical change. Keep
+  fixes that change results apart from other fixes, refactors, and
+  cleanup, and put anything that needs an ADR in its own PR. Use one spec
+  listing every issue, one commit and one regression test per issue, and
+  `Fixes #N` for each. Cap: about 500 changed non-test lines or 10 issues.
+- After an audit, group the issues into planned PRs in a tracking issue,
+  and get the developer's approval of the grouping before starting.
 - The nightly Bioconductor build report is the source of truth; CI is an
   early warning.
 - Releases follow `dev/RELEASE.md`. Always: sync with Bioc devel, clean
