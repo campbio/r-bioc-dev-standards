@@ -443,7 +443,7 @@ All building, testing, and checking goes through the package's Makefile:
 | `make lint` | Runs lintr | Any time |
 | `make site-check` | Checks the pkgdown reference index lists every export, without building the site | After adding an export |
 | `make article FILTER=<name>` | Renders one vignette or pkgdown article into a temporary folder, leaving `docs/` alone | After editing an article |
-| `make knit-article FILTER=<name>` | Knits a precomputed article (`vignettes/articles/<name>.Rmd.orig`) into `<name>.Rmd` and its figures, after checking the installed package matches DESCRIPTION | After editing a precomputed article, and before each release freeze |
+| `make knit-article FILTER=<name>` | Knits a precomputed article (`vignettes/articles/<name>.Rmd.orig`) into `<name>.Rmd` and its figures, running this checkout's code from a temporary install | After editing a precomputed article, and before each release freeze |
 | `make site` | Builds the whole pkgdown site into `docs/`, without the agent instruction files; people only | When a package that commits `docs/` needs its site rebuilt |
 | `make claude-setup` | Writes `.claude/settings.json`; people only | Once per clone, and after the settings change |
 
@@ -561,12 +561,12 @@ to run exactly as pasted, and it has to be easy to follow:
   `make knit-article FILTER=<name>`, and commit the source, the knitted
   `<name>.Rmd`, and its `<name>-figures/` folder. CI and pkgdown then
   render the results without running the code. State the package version in
-  the article, so readers know what produced it. The article runs the
-  *installed* package, so install your checkout first; the target stops if
-  the installed version differs from DESCRIPTION's. It can't tell whether
-  the version is the same but the code is older, so reinstall after every
-  change. Claude asks you to do this, since it doesn't install packages. It also stops at the first chunk that fails, unless the chunk
-  sets `error=TRUE`, so an error can't end up in the article unnoticed.
+  the article, so readers know what produced it. The target installs your
+  checkout into a temporary library and runs the article against that, so
+  the results can't come from an older installed copy, and your own library
+  isn't changed. A package with compiled code is recompiled on every knit.
+  It stops at the first chunk that fails, unless the chunk sets
+  `error=TRUE`, so an error can't end up in the article unnoticed.
 - Use `\donttest{}` rather than `\dontrun{}` for slow examples.
   `\donttest{}` examples still get run by the full check.
 - When a change affects behavior, update the vignettes and articles that use

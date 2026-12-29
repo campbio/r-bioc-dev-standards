@@ -89,15 +89,33 @@ article:  ## Render one article to a temp folder: make article FILTER=<name>
 # runs the code, into <name>.Rmd, which holds only the results, with its
 # figures in <name>-figures/ (deleted first, so dropped figures don't
 # linger). Commit all three; pkgdown then renders the .Rmd without running
-# anything. FILTER is the file name without .Rmd.orig. It stops unless the
-# installed package is the version in DESCRIPTION, since the article runs
-# the installed copy. R starts at the root, so a per-clone .Renviron
-# (R_LIBS_USER) applies, and moves into vignettes/articles/ itself. A chunk
-# that fails stops the knit (knitr would otherwise write the error into the
-# article and carry on); one that shows an error on purpose sets error=TRUE.
-# The cache is temporary, so cached chunks run again with the installed copy.
-# The .Rmd is replaced only once the whole knit succeeds, but after a failure
-# the figures are incomplete: restore them with git, or knit again.
+# anything. FILTER is the file name without .Rmd.orig.
+#
+# The article runs this checkout, not whichever copy is installed, so its
+# results can't come from old code. _knit_install builds a tarball and
+# installs it into a temporary library. The tarball leaves out compiled
+# files, so src/ is recompiled with the usual flags (devtools::load_all()
+# compiles without optimization), and the checkout stays clean. R starts at
+# the root, so a per-clone .Renviron (R_LIBS_USER) applies; R_LIBS passes
+# the libraries on to the R processes started from here.
+#
+# In _knit_run, a chunk that fails stops the knit (knitr would otherwise
+# write the error into the article and carry on); one that shows an error on
+# purpose sets error=TRUE. The cache is temporary, so cached chunks run
+# again. The .Rmd is replaced only once the whole knit succeeds, but after a
+# failure the figures are incomplete: restore them with git, or knit again.
+_knit_install = root <- getwd(); lib <- tempfile("lib"); src <- tempfile("src"); dir.create(lib); dir.create(src); \
+  .libPaths(c(lib, .libPaths())); Sys.setenv(R_LIBS = paste(.libPaths(), collapse = .Platform$$path.sep)); \
+  run <- function(...) if (system2(file.path(R.home("bin"), "R"), c("CMD", ...)) != 0) stop("Could not install this checkout, so nothing was knitted.", call. = FALSE); \
+  setwd(src); run("build", "--no-build-vignettes", "--no-manual", shQuote(root)); \
+  run("INSTALL", paste0("--library=", shQuote(lib)), shQuote(list.files(pattern = "[.]tar[.]gz$$")))
+_knit_run = n <- Sys.getenv("FILTER"); setwd(file.path(root, "vignettes", "articles")); \
+  unlink(paste0(n, "-figures"), recursive = TRUE); \
+  knitr::opts_chunk$$set(fig.path = paste0(n, "-figures/"), cache.path = file.path(tempfile("cache"), ""), error = FALSE); \
+  out <- tempfile(fileext = ".Rmd"); knitr::knit(paste0(n, ".Rmd.orig"), output = out, envir = new.env()); \
+  stopifnot(file.copy(out, paste0(n, ".Rmd"), overwrite = TRUE)); \
+  message("Wrote vignettes/articles/", n, ".Rmd")
+
 knit-article:  ## Knit a precomputed article: make knit-article FILTER=<name>
 	@case "$$FILTER" in \
 	  "") echo "Usage: make knit-article FILTER=<name>"; exit 1 ;; \
@@ -105,7 +123,7 @@ knit-article:  ## Knit a precomputed article: make knit-article FILTER=<name>
 	esac
 	@test -f "vignettes/articles/$$FILTER.Rmd.orig" || \
 	  { echo "No vignettes/articles/$$FILTER.Rmd.orig"; exit 1; }
-	Rscript -e 'd <- read.dcf("DESCRIPTION", c("Package", "Version")); v <- tryCatch(utils::packageVersion(d[[1, 1]]), error = function(e) NULL); if (is.null(v) || v != d[[1, 2]]) stop("Installed ", d[[1, 1]], " is ", if (is.null(v)) "not installed" else format(v), " but DESCRIPTION says ", d[[1, 2]], ". Install this checkout first.", call. = FALSE); n <- Sys.getenv("FILTER"); setwd(file.path("vignettes", "articles")); unlink(paste0(n, "-figures"), recursive = TRUE); knitr::opts_chunk$$set(fig.path = paste0(n, "-figures/"), cache.path = file.path(tempfile("cache"), ""), error = FALSE); out <- tempfile(fileext = ".Rmd"); knitr::knit(paste0(n, ".Rmd.orig"), output = out, envir = new.env()); stopifnot(file.copy(out, paste0(n, ".Rmd"), overwrite = TRUE)); message("Wrote vignettes/articles/", n, ".Rmd")'
+	@Rscript -e '$(_knit_install); $(_knit_run)'
 
 # pkgdown makes a page of every .md file at the package root and has no
 # setting to skip one (r-lib/pkgdown#3040). The agent instruction files

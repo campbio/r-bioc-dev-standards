@@ -29,21 +29,32 @@ export XDG_CACHE_HOME="$work/cache"
 export R_BIOC_STANDARDS_BASE="file://$repo"
 settings="$repo/shared/claude-settings.json"
 
-# A package installed only in its own library, which a .Renviron at the
-# package root points to, as some clones do.
-mkdir -p "$work/pkg/R" "$work/pkg/vignettes/articles" "$work/lib"
+# The package needs another one, scratchdep, which is installed only in a
+# library that a .Renviron at the package root points to, as in some clones.
+# That library also holds an old copy of the package itself.
+mkdir -p "$work/dep/R" "$work/pkg/R" "$work/pkg/vignettes/articles" "$work/lib"
+write_description() {
+  printf '%s\n' "Package: $1" "Title: Scratch" "Version: 1.0.0" \
+    "Description: Scratch package." "License: MIT" "${@:2}" > DESCRIPTION
+}
+install_to_lib() {
+  R_LIBS="$work/lib" R CMD INSTALL --library="$work/lib" . \
+    > "$work/install.log" 2>&1 || {
+    echo "Could not install a scratch package:"; cat "$work/install.log"; exit 1; }
+}
+cd "$work/dep" || exit 1
+write_description scratchdep
+echo 'export(base_answer)' > NAMESPACE
+echo 'base_answer <- function() 40' > R/base.R
+install_to_lib
 cd "$work/pkg" || exit 1
 cp "$repo/templates/Makefile" Makefile
-write_description() {
-  printf '%s\n' "Package: scratchpkg" "Title: Scratch" "Version: $1" \
-    "Description: Scratch package." "License: MIT" > DESCRIPTION
-}
-write_description 1.0.0
+write_description scratchpkg "Imports: scratchdep"
 echo 'export(answer)' > NAMESPACE
-echo 'answer <- function() 42' > R/answer.R
+echo 'answer <- function() "old copy"' > R/answer.R
+install_to_lib
+echo 'answer <- function() scratchdep::base_answer() + 2' > R/answer.R
 echo "R_LIBS_USER=$work/lib" > .Renviron
-R CMD INSTALL --library="$work/lib" . > "$work/install.log" 2>&1 || {
-  echo "Could not install the scratch package:"; cat "$work/install.log"; exit 1; }
 
 articles=vignettes/articles
 cat > $articles/demo.Rmd.orig << 'RMD'
@@ -90,7 +101,6 @@ check sh -c "[ -f $articles/demo-figures/first-plot-1.png ] &&
 
 # 3. A chunk that fails stops the knit, and leaves the committed results.
 name="knit-article: an error in the article stops it"
-cp $articles/demo.Rmd "$work/demo.Rmd"
 cat > $articles/broken.Rmd.orig << 'RMD'
 ```{r}
 stop("this chunk fails")
@@ -101,26 +111,26 @@ name="knit-article: a failed knit writes no results"
 check sh -c "[ ! -e $articles/broken.Rmd ]"
 rm $articles/broken.Rmd.orig
 
-# 4. Refuses results from another version of the package.
-name="knit-article: refuses a version mismatch"
-write_description 1.0.1
-stops_with "Installed scratchpkg is 1.0.0 but DESCRIPTION says 1.0.1" \
-  make -s knit-article FILTER=demo
-name="knit-article: a refusal leaves the results and figures alone"
+# 4. Runs this checkout, whatever is installed. (Test 1 already showed that
+# the old installed copy isn't used: it answers "old copy", not 42.)
+name="knit-article: picks up a code change without a version bump"
+echo 'answer <- function() scratchdep::base_answer() + 3' > R/answer.R
+make -s knit-article FILTER=demo > /dev/null 2>&1
+check grep -q 43 $articles/demo.Rmd
+name="knit-article: leaves the installed copy alone"
+check sh -c "R_LIBS='$work/lib' Rscript -e 'cat(scratchpkg::answer())' |
+  grep -q 'old copy'"
+name="knit-article: adds nothing to the checkout but the article"
+check sh -c "[ \"\$(ls | tr '\n' ' ')\" = 'DESCRIPTION Makefile NAMESPACE R vignettes ' ]"
+name="knit-article: stops if the checkout doesn't install"
+cp $articles/demo.Rmd "$work/demo.Rmd"
+cp R/answer.R "$work/answer.R"
+echo 'answer <- function( {' > R/answer.R
+stops_with "Could not install this checkout" make -s knit-article FILTER=demo
+name="knit-article: a failed install leaves the results and figures alone"
 check sh -c "cmp -s $articles/demo.Rmd '$work/demo.Rmd' &&
   [ -f $articles/demo-figures/first-plot-1.png ]"
-write_description 1.0.0
-name="knit-article: refuses when the package isn't installed"
-mv .Renviron "$work/Renviron"
-stops_with "Installed scratchpkg is not installed" \
-  make -s knit-article FILTER=demo
-mv "$work/Renviron" .Renviron
-
-# R prints 1.01.0 as 1.1.0; they're the same version.
-name="knit-article: compares versions, not their spelling"
-write_description 1.00.0
-check make -s knit-article FILTER=demo
-write_description 1.0.0
+cp "$work/answer.R" R/answer.R
 
 # A cached chunk runs again, since the package may have changed.
 name="knit-article: reruns cached chunks and redraws their figures"
