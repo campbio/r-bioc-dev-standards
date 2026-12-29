@@ -1,4 +1,4 @@
-# R/Bioconductor Package Development Standards v1.2
+# R/Bioconductor Package Development Standards v1.3
 
 Rules for developing R packages distributed through Bioconductor. Loaded
 at session start by a hook in each package. Rationale for each rule:
@@ -147,6 +147,9 @@ Audience: R novices who copy code verbatim. The code must run as pasted.
   when missing.
 
 ## Shiny (`inst/shiny`)
+- Agents may change the app like any other package code, unless the
+  package's Overrides say otherwise. Every change needs a test, or a note
+  in the hand-off saying why not.
 - No analysis logic in the app. Server code only calls exported, tested
   functions. Implement a new feature as a function first.
 - Test with `shiny::testServer()`. Verify UI changes with a screenshot of

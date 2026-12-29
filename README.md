@@ -646,7 +646,13 @@ R idioms.
 
 ## Shiny apps
 
-For packages with a Shiny app in `inst/shiny`, the app contains no analysis
+Claude may change a Shiny app in `inst/shiny` like any other package code,
+through the same six steps. Many apps have little or no test coverage, so
+every change to one needs a test, or a note in the hand-off saying why it
+has none, which tells the reviewer to try it by hand. A package that wants
+its app left alone says so in the "Overrides" section of its AGENTS.md.
+
+The app contains no analysis
 logic. Its server code only connects inputs to exported, tested package
 functions, and any new feature is written as a package function first. R
 CMD check doesn't look inside `inst/`, so logic kept in the app would go
