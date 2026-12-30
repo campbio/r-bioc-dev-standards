@@ -36,6 +36,7 @@
     "ask": [
       "Bash(git push *)",
       "Bash(gh pr create *)",
+      "Bash(make knit-article *)",
       "Bash(git branch -d*)",
       "Bash(git branch -D*)",
       "Bash(git branch * -d*)",
@@ -73,6 +74,8 @@
       "Edit(src/stanExports_*)",
       "Edit(.claude/settings.json)",
       "Edit(dev/claude-settings.json)",
+      "Bash(make site)",
+      "Bash(make site *)",
       "Bash(make claude-setup)",
       "Bash(make claude-setup *)",
       "Edit(Makefile)",

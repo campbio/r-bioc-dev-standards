@@ -30,7 +30,7 @@ ifneq ($(filter test-one,$(MAKECMDGOALS)),)
   endif
 endif
 .PHONY: help docs test test-one check check-full bioccheck lint coverage \
-  site-check article standards-update claude-setup
+  site-check article knit-article site standards-update claude-setup
 
 help:  ## List targets
 	@grep -hE '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | \
@@ -84,6 +84,78 @@ article:  ## Render one article to a temp folder: make article FILTER=<name>
 	@out="$$(mktemp -d)"; \
 	  OUT="$$out" Rscript -e 'n <- Sys.getenv("FILTER"); if (file.exists(file.path("vignettes", "articles", paste0(n, ".Rmd")))) n <- file.path("articles", n); pkg <- pkgdown::as_pkgdown(".", override = list(destination = Sys.getenv("OUT"))); pkgdown::build_article(n, pkg = pkg, lazy = FALSE, new_process = FALSE)' && \
 	  echo "Rendered into $$out"
+
+# Knits a precomputed article: vignettes/articles/<name>.Rmd.orig, which
+# runs the code, into <name>.Rmd, which holds only the results, with its
+# figures in <name>-figures/ (deleted first, so dropped figures don't
+# linger). Commit all three; pkgdown then renders the .Rmd without running
+# anything. FILTER is the file name without .Rmd.orig.
+#
+# The article runs this checkout, not whichever copy is installed, so its
+# results can't come from old code. _knit_install builds a tarball and
+# installs it into a temporary library. The tarball leaves out compiled
+# files, so src/ is recompiled with the usual flags (devtools::load_all()
+# compiles without optimization), and the checkout stays clean. R starts at
+# the root, so a per-clone .Renviron (R_LIBS_USER) applies; R_LIBS passes
+# the libraries on to the R processes started from here.
+#
+# In _knit_run, a chunk that fails stops the knit (knitr would otherwise
+# write the error into the article and carry on); one that shows an error on
+# purpose sets error=TRUE. The cache is temporary, so cached chunks run
+# again. The .Rmd is replaced only once the whole knit succeeds, but after a
+# failure the figures are incomplete: restore them with git, or knit again.
+_knit_install = root <- getwd(); lib <- tempfile("lib"); src <- tempfile("src"); dir.create(lib); dir.create(src); \
+  .libPaths(c(lib, .libPaths())); Sys.setenv(R_LIBS = paste(.libPaths(), collapse = .Platform$$path.sep)); \
+  run <- function(...) if (system2(file.path(R.home("bin"), "R"), c("CMD", ...)) != 0) stop("Could not install this checkout, so nothing was knitted.", call. = FALSE); \
+  setwd(src); run("build", "--no-build-vignettes", "--no-manual", shQuote(root)); \
+  run("INSTALL", paste0("--library=", shQuote(lib)), shQuote(list.files(pattern = "[.]tar[.]gz$$")))
+_knit_run = n <- Sys.getenv("FILTER"); setwd(file.path(root, "vignettes", "articles")); \
+  unlink(paste0(n, "-figures"), recursive = TRUE); \
+  knitr::opts_chunk$$set(fig.path = paste0(n, "-figures/"), cache.path = file.path(tempfile("cache"), ""), error = FALSE); \
+  out <- tempfile(fileext = ".Rmd"); knitr::knit(paste0(n, ".Rmd.orig"), output = out, envir = new.env()); \
+  stopifnot(file.copy(out, paste0(n, ".Rmd"), overwrite = TRUE)); \
+  message("Wrote vignettes/articles/", n, ".Rmd")
+
+knit-article:  ## Knit a precomputed article: make knit-article FILTER=<name>
+	@case "$$FILTER" in \
+	  "") echo "Usage: make knit-article FILTER=<name>"; exit 1 ;; \
+	  *[!A-Za-z0-9._-]*) echo "FILTER may contain only letters, digits, '.', '_' and '-'."; exit 1 ;; \
+	esac
+	@test -f "vignettes/articles/$$FILTER.Rmd.orig" || \
+	  { echo "No vignettes/articles/$$FILTER.Rmd.orig"; exit 1; }
+	@Rscript -e '$(_knit_install); $(_knit_run)'
+
+# pkgdown makes a page of every .md file at the package root and has no
+# setting to skip one (r-lib/pkgdown#3040). The agent instruction files
+# aren't documentation, so this moves them to a temporary folder while
+# pkgdown runs and puts them back when the shell exits, whether the build
+# succeeds, fails, or is interrupted. Deleting the pages afterwards would
+# leave them in sitemap.xml and search.json. A package's own target can use
+# it as a prefix too: `@$(HIDE_AGENT_MDS) <command>`. there() also finds
+# links whose target has already moved, such as CLAUDE.md -> AGENTS.md.
+AGENT_MDS := AGENTS.md CLAUDE.md GEMINI.md
+HIDE_AGENT_MDS = aside=$$(mktemp -d) && \
+  there() { [ -e "$$1" ] || [ -L "$$1" ]; } && \
+  restore() { \
+    for f in $(AGENT_MDS); do \
+      if ! there "$$aside/$$f"; then continue; fi; \
+      if there "$$f"; then echo "$$f exists; left the original in $$aside" >&2; \
+      else mv "$$aside/$$f" "$$f"; fi; \
+    done; \
+    rmdir "$$aside" 2> /dev/null || true; \
+  } && \
+  trap restore EXIT && trap 'exit 129' HUP && trap 'exit 130' INT && trap 'exit 143' TERM && \
+  for f in $(AGENT_MDS); do if there "$$f"; then mv "$$f" "$$aside/" || exit 1; fi; done && \
+  echo "Moved the agent instruction files to $$aside until the build ends" &&
+
+# Rewrites every page in docs/, often hundreds of generated files that no
+# one can review inside another change, so it's for people only.
+site:  ## Build the whole pkgdown site into docs/ (people only; slow)
+	@if [ -n "$$CLAUDECODE" ]; then \
+	  echo "make site is for people only: it rewrites every generated page in docs/."; \
+	  echo "Ask the developer to run it, or preview one page with make article FILTER=<name>."; exit 1; \
+	fi
+	@$(HIDE_AGENT_MDS) Rscript -e 'pkgdown::build_site()'
 
 standards-update:  ## Re-download this file of shared targets
 	curl -fsSL --max-time 30 "$(R_BIOC_STANDARDS_BASE)/shared/standards.mk" -o "$(STANDARDS_MK).tmp"

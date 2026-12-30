@@ -443,6 +443,8 @@ All building, testing, and checking goes through the package's Makefile:
 | `make lint` | Runs lintr | Any time |
 | `make site-check` | Checks the pkgdown reference index lists every export, without building the site | After adding an export |
 | `make article FILTER=<name>` | Renders one vignette or pkgdown article into a temporary folder, leaving `docs/` alone | After editing an article |
+| `make knit-article FILTER=<name>` | Knits a precomputed article (`vignettes/articles/<name>.Rmd.orig`) into `<name>.Rmd` and its figures, running this checkout's code from a temporary install | After editing a precomputed article, and before each release freeze |
+| `make site` | Builds the whole pkgdown site into `docs/`, without the agent instruction files; people only | When a package that commits `docs/` needs its site rebuilt |
 | `make claude-setup` | Writes `.claude/settings.json`; people only | Once per clone, and after the settings change |
 
 Using the same commands everywhere means everyone runs checks the same way,
@@ -507,7 +509,9 @@ commands instead of asking you, so leaving a command out of the allow list
 isn't enough to guarantee a prompt. Ask rules always prompt, even in auto
 mode, so the shared settings list `git push`, `gh pr create`, and deleting a
 branch as ask rules. That keeps the hand-off checkpoint: nothing leaves your
-machine, and no branch disappears, without your approval. If your own
+machine, and no branch disappears, without your approval. `make knit-article`
+is an ask rule too, because it runs whatever code the article holds,
+usually downloads a lot of data, and rewrites tracked files. If your own
 `~/.claude/settings.json` allows `git push`, change it to an ask rule too.
 Note that a rule ending in `:*` is read as a plain prefix, so a `*` earlier
 in such a rule is taken literally; write wildcard rules with a trailing `*`
@@ -551,6 +555,18 @@ to run exactly as pasted, and it has to be easy to follow:
   Bioconductor build, which has time limits. End them with `sessionInfo()`
   for reproducibility. Full workflows on real data belong in pkgdown articles
   (`vignettes/articles/`).
+
+  If an article is too slow or needs too much data to render in CI,
+  precompute it: write `<name>.Rmd.orig`, knit it locally with
+  `make knit-article FILTER=<name>`, and commit the source, the knitted
+  `<name>.Rmd`, and its `<name>-figures/` folder. CI and pkgdown then
+  render the results without running the code. State the package version in
+  the article, so readers know what produced it. The target installs your
+  checkout into a temporary library and runs the article against that, so
+  the results can't come from an older installed copy, and your own library
+  isn't changed. A package with compiled code is recompiled on every knit.
+  It stops at the first chunk that fails, unless the chunk sets
+  `error=TRUE`, so an error can't end up in the article unnoticed.
 - Use `\donttest{}` rather than `\dontrun{}` for slow examples.
   `\donttest{}` examples still get run by the full check.
 - When a change affects behavior, update the vignettes and articles that use
@@ -624,11 +640,29 @@ R idioms.
 - **NEWS:** add a NEWS.md entry with every user-facing change as you make
   it, rather than reconstructing the list at release time.
 - **pkgdown:** new exports go in the `_pkgdown.yml` reference index; check
-  with `make site-check`. Preview single pages locally, and leave full site
-  builds and deployment to CI.
+  with `make site-check`. Preview single pages locally.
   Render edited articles with `make article FILTER=<name>`, since R CMD
   check doesn't run them. It renders into a temporary folder, so a
   committed `docs/` isn't changed.
+- **Full site builds** are for people or CI, never Claude. A build rewrites
+  every page in `docs/`, often hundreds of generated files. In a fix PR
+  that buries the real change, and nobody can review it properly. It also
+  runs every article, which can take a long time and download a lot of
+  data. Ideally, CI builds and deploys the site from a workflow, and
+  `docs/` isn't committed. In a package that does commit `docs/` and has no
+  such workflow, no CI rebuilds the site, so a maintainer runs `make site`
+  and commits `docs/` on its own, separate from other changes.
+- **Agent files and the site:** pkgdown turns every `.md` file at the
+  package root and in `.github/` into a page, apart from a few names it
+  knows, and has no setting to exclude others
+  ([r-lib/pkgdown#3040](https://github.com/r-lib/pkgdown/issues/3040)).
+  `.Rbuildignore` doesn't affect this. So `make site` moves `AGENTS.md`,
+  `CLAUDE.md`, and `GEMINI.md` to a temporary folder during the build and
+  puts them back afterwards, even if the build fails. A workflow that
+  builds the site deletes them from its own checkout first (see
+  ADOPTING.md). If pkgdown adds a setting, both steps can go. The PR
+  template needs no such step as long as its file name is lowercase, which
+  pkgdown skips.
 
 ## Testing
 
@@ -646,13 +680,18 @@ R idioms.
 
 ## Shiny apps
 
-For packages with a Shiny app in `inst/shiny`, the app contains no analysis
-logic. Its server code only connects inputs to exported, tested package
-functions, and any new feature is written as a package function first. R
-CMD check doesn't look inside `inst/`, so logic kept in the app would go
-untested. Test the app's reactive logic with `shiny::testServer()`, and
-check UI changes by running the app and taking a screenshot. Give the
-package an `app` target that launches the app (for example
+Claude may change a Shiny app in `inst/shiny` like any other package code,
+through the same six steps. Many apps have little or no test coverage, so
+every change to one needs a test, or a note in the hand-off saying why it
+has none, which tells the reviewer to try it by hand. A package that wants
+its app left alone says so in the "Overrides" section of its AGENTS.md.
+
+The app contains no analysis logic. Its server code only connects inputs to
+exported, tested package functions, and any new feature is written as a
+package function first. R CMD check doesn't look inside `inst/`, so logic
+kept in the app would go untested. Test the app's reactive logic with
+`shiny::testServer()`, and check UI changes by running the app and taking a
+screenshot. Give the package an `app` target that launches the app (for example
 `Rscript -e 'shiny::runApp(system.file("shiny", package = "<pkg>"))'`), and
 list it in AGENTS.md, so Claude has a sanctioned way to start it.
 
@@ -691,7 +730,41 @@ is sorted into one of three kinds: a real defect, a problem with the local
 environment, or a known false positive. For example, NOTEs about `.git`
 folder size or the number of dependencies are usually fine. Real problems
 are recorded as GitHub issues rather than fixed silently, and fixed in
-focused PRs, one kind of problem per PR, so each fix is easy to review.
+focused PRs, so each fix is easy to review.
+
+**Fixing several issues in one PR.** Most PRs fix one issue. An audit can
+file dozens at once, though, and a PR for each would mean dozens of rounds
+of spec approval, CI, and review, with the same lines conflicting again and
+again. Group issues into one PR when they:
+
+- share a root cause or a fix, such as one helper that fixes the same bug
+  at several call sites;
+- touch the same functions or file, so separate PRs would conflict;
+- depend on each other, so the later fixes can't be tested alone;
+- are the same mechanical change, such as replacing a deprecated function
+  everywhere.
+
+Keep them in separate PRs when:
+
+- some change results (counts, estimates, p-values, plots) and others
+  don't. The person filling in "Scientific correctness" then reviews only
+  the ones that do, and reverting one doesn't undo unrelated fixes;
+- a fix needs an ADR, which always goes in its own PR;
+- the PR would mix bug fixes with refactoring or restyling;
+- the diff gets too big to review in one sitting: roughly 500 changed lines
+  of non-test code, or 10 issues.
+
+A grouped PR has one spec, which lists every issue and how each is tested.
+Each issue gets its own commit, naming the issue, so it can be reverted or
+bisected alone, and its own regression test, which fails on its assertion
+before the fix. (A mechanical change that doesn't alter behavior has
+nothing new to test; the existing suite covers it.) The PR says `Fixes #N`
+for every issue, so they all get closed, and NEWS.md has an entry for each
+user-facing fix.
+
+When an audit produces many issues, plan the groups first, in a tracking
+issue that lists the planned PRs and their order, and have the developer
+approve the grouping before work starts.
 
 Bioconductor's nightly build report is the final word on whether a package
 builds. GitHub Actions only gives an early warning.

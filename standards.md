@@ -1,4 +1,4 @@
-# R/Bioconductor Package Development Standards v1.2
+# R/Bioconductor Package Development Standards v1.3
 
 Rules for developing R packages distributed through Bioconductor. Loaded
 at session start by a hook in each package. Rationale for each rule:
@@ -77,7 +77,7 @@ Specs go in `dev/plans/`, never `docs/`, including `docs/specs/`.
 ## Commands
 - Use only Makefile targets: `test`, `test-one FILTER=<pattern>`, `check`,
   `check-full`, `bioccheck`, `docs`, `lint`, `coverage`, `site-check`,
-  `article FILTER=<name>`.
+  `article FILTER=<name>`, `knit-article FILTER=<name>`.
 - Extra targets are allowed only if AGENTS.md lists them. Ask before
   running any extra target that AGENTS.md doesn't mark as safe.
 - `make test-one FILTER=<pattern>` only: no other targets, variables, or
@@ -101,6 +101,12 @@ Audience: R novices who copy code verbatim. The code must run as pasted.
 - Hide plumbing in `echo = FALSE` chunks or package functions.
 - Vignettes: short, small data, end with `sessionInfo()`. Full real-data
   workflows go in `vignettes/articles/`.
+- Articles too slow or data-heavy for CI are precomputed: the source is
+  `vignettes/articles/<name>.Rmd.orig`, knitted with
+  `make knit-article FILTER=<name>` into `<name>.Rmd` and
+  `<name>-figures/`, all committed. Edit the source, never the `.Rmd`.
+  Each states the package version that produced it. Refresh them on
+  `devel` before each release freeze.
 - Use `\donttest{}` rather than `\dontrun{}`.
 - When behavior changes, update the affected vignettes and articles.
 
@@ -134,8 +140,10 @@ Audience: R novices who copy code verbatim. The code must run as pasted.
 - NEWS.md: an entry for every user-facing change, under the upcoming
   version, in the file's existing format.
 - pkgdown: add new exports to `_pkgdown.yml`, then run `make site-check`.
-  Preview single pages only; never `build_site()` or deploy. Render each
-  edited vignette or article with `make article FILTER=<name>`.
+  Preview single pages only; never run `make site` or `build_site()`, or
+  deploy: a person or CI rebuilds the site, in its own commit. Render each
+  edited vignette or article with `make article FILTER=<name>`; for a
+  precomputed article, run `make knit-article FILTER=<name>` first.
 
 ## Testing
 - Bug fixes start with a failing regression test.
@@ -147,6 +155,9 @@ Audience: R novices who copy code verbatim. The code must run as pasted.
   when missing.
 
 ## Shiny (`inst/shiny`)
+- Agents may change the app like any other package code, unless the
+  package's Overrides say otherwise. Every change needs a test, or a note
+  in the hand-off saying why not.
 - No analysis logic in the app. Server code only calls exported, tested
   functions. Implement a new feature as a function first.
 - Test with `shiny::testServer()`. Verify UI changes with a screenshot of
@@ -170,7 +181,15 @@ Audience: R novices who copy code verbatim. The code must run as pasted.
 - ERROR and WARNING block. Triage each NOTE as a defect, an environment gap,
   or a false positive (NOTEs about `.git` size or dependency count are
   usually fine).
-- Record real findings as GitHub issues. One category per fix PR.
+- Record real findings as GitHub issues.
+- A fix PR may fix several issues when they share a root cause, touch the
+  same code, depend on each other, or are the same mechanical change. Keep
+  fixes that change results apart from other fixes, refactors, and
+  cleanup, and put anything that needs an ADR in its own PR. Use one spec
+  listing every issue, one commit and one regression test per issue, and
+  `Fixes #N` for each. Cap: about 500 changed non-test lines or 10 issues.
+- After an audit, group the issues into planned PRs in a tracking issue,
+  and get the developer's approval of the grouping before starting.
 - The nightly Bioconductor build report is the source of truth; CI is an
   early warning.
 - Releases follow `dev/RELEASE.md`. Always: sync with Bioc devel, clean
