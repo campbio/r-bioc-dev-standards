@@ -100,13 +100,14 @@ your fork, and adapt the rules to your project.
 | `.github/workflows/sync-stable.yaml` | Shared workflow: keeps `main`/`master` matching the current release, and tags releases |
 | `.github/workflows/pr-base-devel.yaml` | Shared workflow: fails PRs aimed at the stable branch |
 | `.github/workflows/close-fixed-issues.yaml` | Shared workflow: comments on and closes the issues a PR fixes when it merges into `devel` or a release branch |
+| `.github/workflows/freeze-sync.yaml` | Shared workflow: keeps an issue open while `devel` is overdue for a push to Bioconductor, or lacks its commits |
 | `templates/dev/claude-settings.json` | Empty starting point for a package's own permission rules and hooks |
 | `templates/.worktreeinclude` | Makes Claude Code copy the generated settings into worktrees it creates |
 | `templates/Makefile` | A package Makefile: settings, the shared targets, and extra targets |
 | `templates/.lintr` | lintr settings: 80 columns, indentation set per package (4 spaces by default) |
 | `templates/dev/adr/` | Decision record (ADR) template and index |
 | `templates/AGENTS.md`, `templates/CLAUDE.md` | Starting points for package-specific notes |
-| `templates/github/workflows/*.yaml` | Short workflows that call the three shared workflows |
+| `templates/github/workflows/*.yaml` | Short workflows that call the four shared workflows |
 | `templates/github/pull_request_template.md` | PR template: base-branch reminder, checklist, ADR link, scientific-correctness and generated-content sections |
 
 ## What you need on your machine
@@ -413,7 +414,25 @@ Zenodo gives each GitHub Release a citable DOI.
 and a maintainer pushes `devel` to Bioconductor when a version-bumped change
 is ready. Bioconductor's core team also commits to your package, most
 visibly the version bumps at each release, so merge `bioc/devel` into
-`devel` before each push.
+`devel` before each push. Merge it with a merge commit: a squash or rebase
+drops Bioconductor's commits from the history, and it then refuses the push.
+
+Bioconductor cuts each release from its own copy of `devel`, so work not
+pushed there before the freeze misses the release. celda's Bioc 3.24
+release missed 96 commits this way. Each Monday the `freeze-sync.yaml`
+Action compares the two copies and keeps one issue open, with the steps to
+fix it, while any of these is true:
+
+- GitHub lacks commits that Bioconductor has, or its version is lower;
+- a change to the package has waited more than two weeks to be pushed;
+- the freeze is three weeks away or less and any change isn't pushed yet.
+
+It comments when the freeze is three weeks and then one week away, and
+closes the issue once nothing is overdue. It never pushes. The freeze date
+comes from [Bioconductor's schedule
+page](https://bioconductor.org/developers/release-schedule/), which usually
+appears one to two months ahead. If the page can't be read, the run fails so
+someone looks, and the other two checks still work.
 
 **Release day,** twice a year. Using a package at 1.23.z as an example:
 
@@ -772,7 +791,8 @@ builds. GitHub Actions only gives an early warning.
 Each package has its own release checklist in `dev/RELEASE.md`. Every
 release also includes the following:
 
-- Syncing with Bioconductor's devel branch.
+- Syncing with Bioconductor's devel branch before the freeze, so that the
+  issue from the `freeze-sync.yaml` Action, if there is one, closes.
 - Clean `make check-full` and `make bioccheck` runs.
 - A source tarball under 10 MB, with no single file over 5 MB. BiocCheck
   enforces both, and `make bioccheck` prints the tarball's size.

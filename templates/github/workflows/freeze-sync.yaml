@@ -1,0 +1,28 @@
+# Checks weekly whether Bioconductor's copy of devel is overdue for a push
+# from GitHub, or has commits GitHub lacks, and keeps one issue open while it
+# is. Work not pushed before the freeze misses the release. It never pushes.
+# The logic lives in r-bioc-dev-standards.
+# GitHub runs schedules only from the default branch, so this file takes
+# effect once sync-stable copies it there from the release branch.
+# It runs whatever the v1 tag points to, with write access to this repo's
+# issues; to review each change first, pin @v1 to a commit SHA (see
+# README.md, "Trusting the v1 tag", in r-bioc-dev-standards).
+
+name: Check Bioconductor devel
+
+on:
+  schedule:
+    - cron: '41 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: freeze-sync
+  cancel-in-progress: false
+
+jobs:
+  check:
+    uses: campbio/r-bioc-dev-standards/.github/workflows/freeze-sync.yaml@v1

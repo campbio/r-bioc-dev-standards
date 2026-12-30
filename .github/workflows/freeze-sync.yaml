@@ -1,0 +1,326 @@
+# Reusable workflow: keeps one issue open in a package's repo while
+# Bioconductor's copy of `devel` is overdue for a push from GitHub, or while
+# GitHub lacks commits that Bioconductor has. Bioconductor cuts each release
+# branch from its own copy, so work not pushed there before the freeze
+# misses the release. Packages don't copy this file; they call it from a
+# short workflow (templates/github/workflows/freeze-sync.yaml), which sets
+# the schedule and grants `issues: write`. It never runs in this repo.
+#
+# - It never pushes. Pushing to Bioconductor is a maintainer action.
+# - The freeze date comes from Bioconductor's schedule page. If it can't be
+#   read, the rest still works and the run fails at the end, so a redesigned
+#   page is noticed.
+# - Each step passes one line to the next through a file in $RUNNER_TEMP.
+#   Nothing read from outside reaches a script through ${{ }}, and package
+#   names, versions, and dates must match strict patterns.
+#
+# Tests: dev/tests/test-freeze-sync.sh runs these scripts by step name.
+
+name: Check Bioconductor devel
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      # Writes "<status> <Bioc devel version> <freeze date> <days left>".
+      # The status is date, pending (not announced yet), or unreadable.
+      - name: Find the freeze date
+        run: |
+          set -euo pipefail
+          site=https://bioconductor.org
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 "$site/config.yaml" > config.yaml \
+            || : > config.yaml
+          curl -fsSL --retry 3 "$site/developers/release-schedule/" \
+            > schedule.html || : > schedule.html
+          python3 -I - "${TODAY:-$(date -u +%F)}" > freeze <<'PY'
+          import re, sys
+          from datetime import date
+
+          today = date.fromisoformat(sys.argv[1])
+          DAYS = "mon tue wed thu fri sat sun".split()
+          MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
+
+          def read(path):
+              return open(path, encoding="utf-8", errors="replace").read()
+
+          def finish(status, devel="-", day=None):
+              left = (day - today).days if day else "-"
+              print(status, devel, day or "-", left)
+              sys.exit()
+
+          def freeze_date(text):
+              # A heading such as "Monday November 23". Only the first three
+              # letters count, since the page has misspelled months. It has
+              # no year; a date falls on a given weekday in at most one of
+              # three consecutive years.
+              m = re.search(r"([a-z]{3})[a-z]*,?\s+([a-z]{3})[a-z]*\.?\s+"
+                            r"(\d{1,2})(?!\d)", text.lower())
+              if not m or m[1] not in DAYS or m[2] not in MONTHS:
+                  return None
+              for year in (today.year - 1, today.year, today.year + 1):
+                  try:
+                      day = date(year, MONTHS.index(m[2]) + 1, int(m[3]))
+                  except ValueError:
+                      continue
+                  if day.weekday() == DAYS.index(m[1]):
+                      return day
+              return None
+
+          m = re.search(r'^devel_version:\s*"?(\d+\.\d+)"?\s*$',
+                        read("config.yaml"), re.M)
+          if not m:
+              finish("unreadable")
+          devel = m[1]
+
+          # Drop comments and struck-through text: a moved date is shown as
+          # "<s>Tuesday October 28</s> Wednesday October 29".
+          page = re.sub(r"<!--.*?-->|<(s|del|strike)\b[^>]*>.*?</\1>", " ",
+                        read("schedule.html"), flags=re.S | re.I)
+          said = re.search(
+              r"last\s+day\s+to\s+commit\s+changes\s+to\s+the\s+"
+              r"bioc(?:onductor)?\s+" + re.escape(devel) + r"\s+branch",
+              page, re.I)
+          if said:
+              # The date is the nearest heading above that sentence.
+              above = re.findall(r"<h([1-6])\b[^>]*>(.*?)</h\1>",
+                                 page[:said.start()], re.S | re.I)
+              day = above and freeze_date(
+                  re.sub(r"<[^>]*>", " ", above[-1][1]))
+              if day:
+                  finish("date", devel, day)
+              finish("unreadable", devel)
+          title = re.search(r"Bioconductor\s+(\d+\.\d+)\s+Release\s+Schedule",
+                            page, re.I)
+          if title and title[1] != devel:
+              finish("pending", devel)
+          finish("unreadable", devel)
+          PY
+          cat freeze
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: devel
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Writes "<unpushed changes> <missing commits> <date of the oldest
+      # unpushed change> <its age in days> <GitHub version> <Bioc version>".
+      - name: Compare with Bioconductor
+        run: |
+          set -euo pipefail
+          today="${TODAY:-$(date -u +%F)}"
+          # field <commit> <name> <pattern>: a field of its DESCRIPTION.
+          field() {
+            local desc value
+            desc=$(git show "$1:DESCRIPTION")
+            value=$(awk -v f="$2:" '{sub(/\r$/, "")} $1 == f {print $2; exit}' \
+              <<< "$desc")
+            if ! [[ "$value" =~ ^$3$ ]]; then
+              echo "::error::Could not read $2 from DESCRIPTION" >&2
+              return 1
+            fi
+            echo "$value"
+          }
+          version='[0-9]+([.-][0-9]+)+'
+          pkg=$(field HEAD Package '[A-Za-z][A-Za-z0-9.]*')
+          github=$(field HEAD Version "$version")
+
+          git fetch --quiet --no-tags \
+            "https://git.bioconductor.org/packages/$pkg" \
+            +devel:refs/remotes/bioc/devel
+          bioc=$(field refs/remotes/bioc/devel Version "$version")
+
+          # The package's files that differ, leaving out top-level files and
+          # folders that aren't part of the built package.
+          package_files=(.)
+          for f in .github .claude dev docs AGENTS.md CLAUDE.md GEMINI.md \
+            Makefile .lintr .worktreeinclude .Rbuildignore .gitignore; do
+            package_files+=(":(exclude)$f")
+          done
+          # Through a file, so that a failed diff stops the step.
+          git diff --name-only --no-renames -z refs/remotes/bioc/devel HEAD \
+            -- "${package_files[@]}" > "$RUNNER_TEMP/changed"
+          changed=()
+          while IFS= read -r -d '' f; do
+            changed+=("$f")
+          done < "$RUNNER_TEMP/changed"
+
+          missing=$(git rev-list --count HEAD..refs/remotes/bioc/devel)
+          unpushed=0; oldest=-; age=0
+          if [ ${#changed[@]} -gt 0 ]; then
+            # --first-parent dates a merged PR by its merge. Looking only at
+            # files that still differ skips changes that were reverted.
+            dates=$(TZ=UTC git --literal-pathspecs log --first-parent \
+              --date=short-local --format=%cd refs/remotes/bioc/devel..HEAD \
+              -- "${changed[@]}" | sort)
+            if [ -n "$dates" ]; then
+              unpushed=$(wc -l <<< "$dates" | tr -d ' ')
+              oldest=${dates%%$'\n'*}
+              age=$(python3 -I -c 'import sys; from datetime import date
+          a, b = map(date.fromisoformat, sys.argv[1:])
+          print((b - a).days)' "$oldest" "$today")
+            fi
+          fi
+          echo "$unpushed $missing $oldest $age $github $bioc" \
+            > "$RUNNER_TEMP/compare"
+          cat "$RUNNER_TEMP/compare"
+
+      - name: Update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          read -r status devel freeze left < "$RUNNER_TEMP/freeze"
+          read -r unpushed missing oldest age github bioc \
+            < "$RUNNER_TEMP/compare"
+          page=https://bioconductor.org/developers/release-schedule/
+          say() { printf '%s\n' "$@"; }
+
+          # Is version $1 lower than version $2?
+          lower() {
+            [ "$1" != "$2" ] &&
+              [ "$(printf '%s\n' "$1" "$2" | sort -V | sed -n 1p)" = "$1" ]
+          }
+
+          # How close the freeze is: 2 within 7 days, 1 within 21, else 0.
+          stage=0
+          if [ "$status" = date ] && [ "$left" -ge 0 ]; then
+            if [ "$left" -le 7 ]; then stage=2
+            elif [ "$left" -le 21 ]; then stage=1; fi
+          fi
+
+          # Why the issue should be open.
+          reasons=()
+          if [ "$missing" -gt 0 ]; then
+            reasons+=("- GitHub lacks $missing commit(s) that Bioconductor has.")
+          fi
+          if lower "$github" "$bioc"; then
+            reasons+=("- GitHub's version is lower than Bioconductor's.")
+          fi
+          if [ "$age" -gt 14 ]; then
+            reasons+=("- A change has waited $age days to be pushed to Bioconductor.")
+          fi
+          if [ "$unpushed" -gt 0 ] && [ "$stage" -gt 0 ]; then
+            reasons+=("- The freeze is $left day(s) away and changes aren't on Bioconductor yet.")
+          fi
+
+          # The open issue this workflow made earlier, if any.
+          marker='<!-- freeze-sync stage='
+          issue=$(gh api \
+            "repos/$GH_REPO/issues?state=open&labels=release&per_page=100" \
+            | jq -c --arg m "$marker" '[.[]
+                | select(.user.login == "github-actions[bot]"
+                    and (.pull_request | not)
+                    and ((.body // "") | contains($m)))][0] // empty')
+          number=; announced=0
+          if [ -n "$issue" ]; then
+            number=$(jq -r .number <<< "$issue")
+            announced=$(jq -r --arg m "$marker" \
+              '.body | split($m)[1][0:1]' <<< "$issue")
+            [[ "$announced" =~ ^[0-2]$ ]] || announced=0
+          fi
+
+          if [ ${#reasons[@]} -eq 0 ]; then
+            if [ -z "$number" ]; then
+              echo "Nothing is overdue."
+              exit 0
+            elif [ "$status" != unreadable ]; then
+              note="Nothing is overdue now: GitHub \`devel\` is at $github and Bioconductor's at $bioc."
+              if [ "$unpushed" -gt 0 ]; then
+                note+=" $unpushed package change(s), the oldest from $oldest, still aren't on Bioconductor."
+                if [ "$status" = date ] && [ "$left" -lt 0 ] \
+                  && ! [[ "$oldest" > "$freeze" ]]; then
+                  note+=" Work from before $freeze missed the Bioconductor $devel freeze, so port any fix users need to the release branch."
+                fi
+              fi
+              gh issue close "$number" --comment "$note"
+              exit 0
+            fi
+            reasons=("- Nothing else is overdue. This stays open only until the freeze date can be read again.")
+          fi
+
+          case "$status" in
+            date)
+              if [ "$left" -ge 0 ]; then
+                when="**$freeze**, in $left day(s), often by noon Eastern"
+              else
+                when="$freeze, which has passed"
+              fi ;;
+            pending) when="Bioconductor hasn't announced it yet" ;;
+            *) when="unknown, because the workflow couldn't read it; check the page"
+               stage=$announced ;;
+          esac
+
+          body="$RUNNER_TEMP/body.md"
+          {
+            say "$marker$stage -->" \
+              "Bioconductor builds each release from its own copy of \`devel\`. Work that isn't pushed there before the freeze misses the release." \
+              "" \
+              "| | GitHub \`devel\` | Bioconductor \`devel\` |" \
+              "|---|---|---|" \
+              "| Version | $github | $bioc |" \
+              "| Not in the other copy | $unpushed package change(s) | $missing commit(s) |" \
+              ""
+            if [ "$unpushed" -gt 0 ]; then
+              say "Oldest unpushed change: $oldest ($age days ago)." ""
+            fi
+            say "[Freeze]($page) for Bioconductor ${devel/#-/devel}: $when." \
+              "" "**Why this is open**" "" "${reasons[@]}" "" \
+              "**What a maintainer does**" "" \
+              "\`bioc\` is the git.bioconductor.org remote, and \`<shared>\` is this repo's." \
+              ""
+            if [ "$missing" -gt 0 ]; then
+              say "1. Merge Bioconductor's commits into \`devel\` through a pull request. Merge it with a merge commit, never a squash or rebase: those drop Bioconductor's commits from the history, and the push would still be refused." \
+                "" '   ```' \
+                "   git fetch --multiple bioc <shared>" \
+                "   git switch -c fix/merge-bioc-devel <shared>/devel" \
+                "   git merge bioc/devel" '   ```' ""
+            fi
+            if [ "$unpushed" -gt 0 ]; then
+              if [ "$github" = "$bioc" ] || lower "$github" "$bioc"; then
+                say "1. Raise \`Version:\` in DESCRIPTION above $bioc. Bioconductor publishes only new versions." ""
+              fi
+              say "1. Push to Bioconductor. This step is for a maintainer, not an agent." \
+                "" '   ```' "   git fetch <shared>" \
+                "   git push bioc <shared>/devel:devel" '   ```' ""
+            fi
+            say "This issue is updated weekly and closes itself. To check now, run this workflow from the Actions tab."
+          } > "$body"
+
+          if [ -z "$number" ]; then
+            if ! gh api "repos/$GH_REPO/labels/release" > /dev/null 2>&1; then
+              gh label create release --color 0E8A16 \
+                --description "Bioconductor release tasks"
+            fi
+            gh issue create --label release --body-file "$body" \
+              --title "Bioconductor devel is out of sync with GitHub"
+            exit 0
+          fi
+          # Editing notifies nobody, so say when the freeze gets closer.
+          # Comment first: the edit records the stage, and if it came first a
+          # failed comment would never be retried.
+          if [ "$stage" -gt "$announced" ]; then
+            gh issue comment "$number" --body \
+              "The Bioconductor $devel freeze is on $freeze, in $left day(s), and this is still open."
+          fi
+          gh issue edit "$number" --body-file "$body"
+
+      - name: Fail if the freeze date was unreadable
+        run: |
+          read -r status devel _ < "$RUNNER_TEMP/freeze"
+          if [ "$status" = unreadable ]; then
+            echo "::error::Could not read the freeze date for Bioconductor $devel from config.yaml and https://bioconductor.org/developers/release-schedule/. The rest of the check worked. If the page has changed, report it in r-bioc-dev-standards."
+            exit 1
+          fi

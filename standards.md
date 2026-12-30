@@ -195,6 +195,10 @@ Audience: R novices who copy code verbatim. The code must run as pasted.
 - Releases follow `dev/RELEASE.md`. Always: sync with Bioc devel, clean
   `check-full` and `bioccheck`, tarball under 10 MB, NEWS complete,
   deprecations advanced, `/security-review` on the release diff.
+- An open "Bioconductor devel is out of sync with GitHub" issue is resolved
+  before the freeze. You may prepare the merge of `bioc/devel` into `devel`
+  as a PR, which the maintainer merges with a merge commit, never squash or
+  rebase. The push to Bioconductor is theirs.
 
 ## Scope and safety
 - Minimal, on-topic changes. Log unrelated problems as issues.
